@@ -1,13 +1,14 @@
 /* =========================================================
-   DHARRA | ذَرّة
-   Bilingual interface: Arabic / English
-   Keeps the original chemistry data and progress storage.
+   DHARRA | ذَرّة — وانشرح
+   Bilingual Interface (Arabic / English) + Helper Layer
+   Keeps original chemistry data and progress storage intact.
 ========================================================= */
 
 const DHARRA_LANGUAGE_KEY = "dharra-language-v1";
 
 const DHARRA_I18N = {
   ar: {
+    pageTitle: "DHARRA | ذَرّة — استكشف العناصر والتفاعلات",
     home: "الرئيسية",
     elements: "موسوعة العناصر",
     lab: "المختبر الافتراضي",
@@ -48,8 +49,8 @@ const DHARRA_I18N = {
     actinide: "أكتينيد",
     safety: "هذه التجارب محاكاة رقمية للتعلّم فقط. لا تنفّذ التفاعلات الكيميائية الحقيقية."
   },
-
   en: {
+    pageTitle: "DHARRA | ذَرّة — Explore the Elements",
     home: "Home",
     elements: "Element Encyclopedia",
     lab: "Virtual Laboratory",
@@ -217,99 +218,96 @@ const DHARRA_CATEGORY_EN = {
   "غاز": "Gas"
 };
 
-const DHARRA_ELEMENT_EN = Object.fromEntries(
-  elements.map(element => [element.name, element.latin])
+const DHARRA_REVERSE_STATIC = Object.fromEntries(
+  Object.entries(DHARRA_STATIC_TRANSLATIONS).map(([ar, en]) => [en, ar])
 );
 
-const DHARRA_ELEMENT_AR = Object.fromEntries(
-  elements.map(element => [element.latin, element.name])
-);
+const DHARRA_ELEMENT_EN =
+  typeof elements !== "undefined" && Array.isArray(elements)
+    ? Object.fromEntries(elements.map((el) => [el.name, el.latin]))
+    : {};
 
-function dharraTranslateText(text, language) {
+const DHARRA_ELEMENT_AR =
+  typeof elements !== "undefined" && Array.isArray(elements)
+    ? Object.fromEntries(elements.map((el) => [el.latin, el.name]))
+    : {};
+
+let isTranslatingDom = false;
+
+function dharraTranslateText(text, language = dharraLanguage) {
   if (!text || typeof text !== "string") return text;
+
   if (language === "ar") {
-    let output = text;
-    Object.entries(DHARRA_STATIC_TRANSLATIONS).forEach(([ar, en]) => {
-      if (output === en) output = ar;
-    });
-    Object.entries(DHARRA_ELEMENT_AR).forEach(([en, ar]) => {
-      if (output === en) output = ar;
-    });
-    return output;
+    if (DHARRA_REVERSE_STATIC[text]) return DHARRA_REVERSE_STATIC[text];
+    if (DHARRA_ELEMENT_AR[text]) return DHARRA_ELEMENT_AR[text];
+    return text;
   }
 
-  if (DHARRA_STATIC_TRANSLATIONS[text]) {
-    return DHARRA_STATIC_TRANSLATIONS[text];
-  }
-
-  if (DHARRA_ELEMENT_EN[text]) {
-    return DHARRA_ELEMENT_EN[text];
-  }
-
-  if (DHARRA_CATEGORY_EN[text]) {
-    return DHARRA_CATEGORY_EN[text];
-  }
+  if (DHARRA_STATIC_TRANSLATIONS[text]) return DHARRA_STATIC_TRANSLATIONS[text];
+  if (DHARRA_ELEMENT_EN[text]) return DHARRA_ELEMENT_EN[text];
+  if (DHARRA_CATEGORY_EN[text]) return DHARRA_CATEGORY_EN[text];
 
   return text;
 }
 
 function dharraTranslatePage(root = document.body) {
-  if (!root) return;
+  if (!root || isTranslatingDom) return;
+  isTranslatingDom = true;
 
-  const walker = document.createTreeWalker(
-    root,
-    NodeFilter.SHOW_TEXT,
-    {
+  try {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
-        if (!node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
         if (node.parentElement?.closest("script,style,textarea,input,option[data-keep-original]")) {
           return NodeFilter.FILTER_REJECT;
         }
         return NodeFilter.FILTER_ACCEPT;
       }
-    }
-  );
+    });
 
-  const textNodes = [];
-  while (walker.nextNode()) textNodes.push(walker.currentNode);
+    const textNodes = [];
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
 
-  textNodes.forEach(node => {
-    if (!node.__dharraOriginal) {
-      node.__dharraOriginal = node.nodeValue;
-    }
+    textNodes.forEach((node) => {
+      if (!node.__dharraOriginal) {
+        node.__dharraOriginal = node.nodeValue;
+      }
 
-    const original = node.__dharraOriginal;
-    const trimmed = original.trim();
-    const translated = dharraTranslateText(trimmed, dharraLanguage);
+      const original = node.__dharraOriginal;
+      const trimmed = original.trim();
+      const translated = dharraTranslateText(trimmed, dharraLanguage);
 
-    if (translated !== trimmed) {
-      const leading = original.match(/^\s*/)?.[0] || "";
-      const trailing = original.match(/\s*$/)?.[0] || "";
-      node.nodeValue = leading + translated + trailing;
-    } else if (dharraLanguage === "ar") {
-      node.nodeValue = original;
-    }
-  });
+      if (translated !== trimmed) {
+        const leading = original.match(/^\s*/)?.[0] || "";
+        const trailing = original.match(/\s*$/)?.[0] || "";
+        node.nodeValue = leading + translated + trailing;
+      } else if (dharraLanguage === "ar") {
+        node.nodeValue = original;
+      }
+    });
 
-  root.querySelectorAll("[placeholder]").forEach(element => {
-    if (!element.dataset.dharraPlaceholder) {
-      element.dataset.dharraPlaceholder = element.getAttribute("placeholder");
-    }
-    element.setAttribute(
-      "placeholder",
-      dharraTranslateText(element.dataset.dharraPlaceholder, dharraLanguage)
-    );
-  });
+    root.querySelectorAll("[placeholder]").forEach((element) => {
+      if (!element.dataset.dharraPlaceholder) {
+        element.dataset.dharraPlaceholder = element.getAttribute("placeholder");
+      }
+      element.setAttribute(
+        "placeholder",
+        dharraTranslateText(element.dataset.dharraPlaceholder, dharraLanguage)
+      );
+    });
 
-  root.querySelectorAll("[aria-label]").forEach(element => {
-    if (!element.dataset.dharraAria) {
-      element.dataset.dharraAria = element.getAttribute("aria-label");
-    }
-    element.setAttribute(
-      "aria-label",
-      dharraTranslateText(element.dataset.dharraAria, dharraLanguage)
-    );
-  });
+    root.querySelectorAll("[aria-label]").forEach((element) => {
+      if (!element.dataset.dharraAria) {
+        element.dataset.dharraAria = element.getAttribute("aria-label");
+      }
+      element.setAttribute(
+        "aria-label",
+        dharraTranslateText(element.dataset.dharraAria, dharraLanguage)
+      );
+    });
+  } finally {
+    isTranslatingDom = false;
+  }
 }
 
 function dharraSetLanguage(language) {
@@ -323,6 +321,7 @@ function dharraSetLanguage(language) {
 
   document.documentElement.lang = dharraLanguage;
   document.documentElement.dir = dharraLanguage === "ar" ? "rtl" : "ltr";
+  document.title = DHARRA_I18N[dharraLanguage].pageTitle;
   document.body.classList.toggle("language-en", dharraLanguage === "en");
   document.body.classList.toggle("language-ar", dharraLanguage === "ar");
 
@@ -337,7 +336,6 @@ function dharraSetLanguage(language) {
 
   dharraTranslatePage();
 
-  // Re-render dynamic sections so they reflect the selected language.
   if (typeof renderElements === "function") renderElements();
   if (typeof renderFeatured === "function") renderFeatured();
   if (typeof renderProgress === "function") renderProgress();
@@ -346,23 +344,29 @@ function dharraSetLanguage(language) {
   if (typeof renderReactionPreview === "function") renderReactionPreview();
   if (typeof renderQuiz === "function") renderQuiz();
 
-  window.dispatchEvent(new CustomEvent("dharra:languagechange", {
-    detail: { language: dharraLanguage }
-  }));
+  window.dispatchEvent(
+    new CustomEvent("dharra:languagechange", {
+      detail: { language: dharraLanguage }
+    })
+  );
 }
 
 function dharraInstallLanguageControl() {
   const existing = document.getElementById("dharraLanguageToggle");
   if (existing) {
-    existing.addEventListener("click", () => {
-      dharraSetLanguage(dharraLanguage === "ar" ? "en" : "ar");
-    });
+    if (!existing.dataset.bound) {
+      existing.dataset.bound = "1";
+      existing.addEventListener("click", () => {
+        dharraSetLanguage(dharraLanguage === "ar" ? "en" : "ar");
+      });
+    }
     return;
   }
 
   const button = document.createElement("button");
   button.type = "button";
   button.id = "dharraLanguageToggle";
+  button.dataset.bound = "1";
   button.className = "button button-quiet dharra-language-toggle";
   button.textContent = DHARRA_I18N[dharraLanguage].language;
   button.setAttribute("aria-label", "Switch interface language");
@@ -385,17 +389,14 @@ function dharraInstallLanguageControl() {
 }
 
 function dharraInstallTranslationObserver() {
-  const observer = new MutationObserver(records => {
-    let shouldTranslate = false;
+  if (!document.body) return null;
 
-    for (const record of records) {
-      if (record.type === "childList" && record.addedNodes.length) {
-        shouldTranslate = true;
-        break;
-      }
-    }
-
-    if (shouldTranslate) {
+  const observer = new MutationObserver((records) => {
+    if (isTranslatingDom) return;
+    const hasAddedNodes = records.some(
+      (record) => record.type === "childList" && record.addedNodes.length > 0
+    );
+    if (hasAddedNodes) {
       requestAnimationFrame(() => dharraTranslatePage());
     }
   });
@@ -409,20 +410,19 @@ function dharraInstallTranslationObserver() {
 }
 
 /* =========================================================
-   FIXES
+   FIXES & HELPERS
 ========================================================= */
 
-// Fix category matching for halogens and predicted categories.
 const DHARRA_HALOGEN_NUMBERS = new Set([9, 17, 35, 53, 85, 117]);
 
 function dharraBaseType(element) {
+  if (!element) return "";
   if (DHARRA_HALOGEN_NUMBERS.has(element.number)) return "هالوجين";
   return String(element.type || "").replace(/\s*\(متوقع\)$/, "");
 }
 
-// Safer string conversion for generated content.
 function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, character => ({
+  return String(value ?? "").replace(/[&<>"']/g, (character) => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
@@ -432,17 +432,25 @@ function escapeHtml(value) {
 }
 
 /* =========================================================
-   INITIALIZATION
+   SAFE INITIALIZATION HOOK
 ========================================================= */
 
-const dharraOriginalInitialize = initialize;
-
-initialize = function () {
-  dharraOriginalInitialize();
-
+function dharraBootstrapLanguageLayer() {
   dharraInstallLanguageControl();
   dharraInstallTranslationObserver();
   dharraSetLanguage(dharraLanguage);
-};
+}
 
-initialize();
+if (typeof initialize === "function" && !initialize.__dharraWrapped) {
+  const dharraOriginalInitialize = initialize;
+  initialize = function (...args) {
+    const result = dharraOriginalInitialize.apply(this, args);
+    dharraBootstrapLanguageLayer();
+    return result;
+  };
+  initialize.__dharraWrapped = true;
+} else if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", dharraBootstrapLanguageLayer, { once: true });
+} else {
+  dharraBootstrapLanguageLayer();
+}
